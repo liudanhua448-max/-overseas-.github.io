@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>留学适应性智能评估系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.3s; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+        input[type="radio"]:checked + span { background-color: #2563eb; color: white; border-color: #2563eb; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+
+<div id="app" class="py-10 px-4">
+    <div class="max-w-xl mx-auto bg-white rounded-2xl shadow-xl overflow-hidden">
+        
+        <div class="bg-blue-600 p-6 text-white text-center">
+            <h1 class="text-2xl font-bold">留学适应性评估</h1>
+            <p class="text-blue-100 mt-2 text-sm">专业维度分析 · 预见海外生活风险</p>
+        </div>
+
+        <div class="h-1.5 bg-gray-100 w-full">
+            <div class="h-full bg-yellow-400 transition-all duration-500" :style="{ width: progress + '%' }"></div>
+        </div>
+
+        <div class="p-8">
+            <div v-if="!isFinished">
+                <div class="mb-8">
+                    <span class="text-blue-600 font-bold text-sm uppercase tracking-wider">{{ currentModuleKey }} 模块</span>
+                    <h2 class="text-xl font-bold text-gray-800">{{ currentModuleTitle }}</h2>
+                </div>
+
+                <div v-for="(q, index) in currentQuestions" :key="q.code" class="mb-10">
+                    <p class="text-gray-700 font-medium mb-4">{{ index + 1 }}. {{ q.question }}</p>
+                    
+                    <div v-if="q.type === 'ielts'" class="flex items-center space-x-4">
+                        <input type="number" v-model.number="answers[q.code]" step="0.5" 
+                               class="w-32 p-3 border-2 border-gray-100 rounded-xl focus:border-blue-500 outline-none transition">
+                        <span class="text-gray-400 text-sm">分 (例: 6.5)</span>
+                    </div>
+
+                    <div v-else class="flex justify-between items-center bg-gray-50 p-2 rounded-xl">
+                        <label v-for="n in 5" :key="n" class="flex-1">
+                            <input type="radio" :name="q.code" :value="n" v-model="answers[q.code]" class="hidden">
+                            <span class="block text-center py-3 mx-1 rounded-lg border-2 border-transparent bg-white text-gray-600 cursor-pointer hover:border-blue-200 transition">
+                                {{ n }}
+                            </span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="flex space-x-4">
+                    <button @click="prev" v-if="currentStep > 0" 
+                            class="flex-1 py-4 bg-gray-100 text-gray-600 rounded-xl font-bold hover:bg-gray-200 transition">上一步</button>
+                    <button @click="next" 
+                            class="flex-[2] py-4 bg-blue-600 text-white rounded-xl font-bold shadow-lg shadow-blue-200 hover:bg-blue-700 transition">
+                        {{ isLastStep ? '生成诊断报告' : '下一步' }}
+                    </button>
+                </div>
+            </div>
+
+            <div v-else class="text-center">
+                <div class="mb-6">
+                    <div class="inline-block px-4 py-1 rounded-full text-xs font-bold mb-2" :class="riskBg">风险等级</div>
+                    <h2 class="text-5xl font-black" :class="riskText">{{ report.riskLevel }}</h2>
+                    <p class="text-gray-400 mt-2 text-sm text-center">综合评分：{{ report.totalScore }} / 5.0</p>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4 mb-8">
+                    <div class="p-4 bg-green-50 rounded-2xl text-left border border-green-100">
+                        <p class="text-green-700 font-bold mb-2">✨ 核心优势</p>
+                        <div v-for="s in report.strengths" class="text-xs text-green-600 mb-1">· {{s}}</div>
+                    </div>
+                    <div class="p-4 bg-red-50 rounded-2xl text-left border border-red-100">
+                        <p class="text-red-700 font-bold mb-2">🚩 潜在风险</p>
+                        <div v-for="r in report.risks" class="text-xs text-red-600 mb-1">· {{r}}</div>
+                    </div>
+                </div>
+
+                <div class="bg-slate-900 p-6 rounded-2xl text-left text-white mb-8">
+                    <p class="text-yellow-400 font-bold mb-3">💡 专家行动建议</p>
+                    <ul class="space-y-2 text-sm text-slate-300">
+                        <li v-for="msg in report.suggestions" class="flex items-start">
+                            <span class="mr-2">⚡</span> {{msg}}
+                        </li>
+                    </ul>
+                </div>
+
+                <button @click="reset" class="w-full py-4 border-2 border-gray-200 text-gray-500 rounded-xl font-bold hover:bg-gray-50">
+                    重新测试
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const { createApp, ref, reactive, computed } = Vue;
+
+createApp({
+    setup() {
+       const questionnaire = {
+  // AA: 学术适应力 (Academic Adaptability)
+  AA: [
+    { code: "AA01", question: "孩子是否能自主制定学习计划并执行，无需家长催促？", type: "score" },
+    { code: "AA02", question: "面对全英文教材或复杂学术议题，孩子是否有钻研兴趣？", type: "score" },
+    { code: "AA03", question: "孩子在课堂上是否敢于质疑老师或提出不同见解？", type: "score" },
+    { code: "AA04", question: "孩子是否具备较强的文献检索和论文撰写基础？", type: "score" }
+  ],
+  // LA: 语言与沟通 (Language & Communication)
+  LA: [
+    { code: "LA01", question: "孩子是否能流利地用英语进行日常社交（非仅限考试）？", type: "score" },
+    { code: "LA02", question: "孩子是否害怕在公共场合说英语？", type: "reverse" }, // 反向题
+    { code: "LA05", question: "目前的雅思/托福成绩是否达到目标院校及格线？", type: "ielts" }
+  ],
+  // PS: 心理与抗压 (Psychological Resilience)
+  PS: [
+    { code: "PS01", question: "当遭遇考试失利或社交挫折时，孩子能否在一周内恢复情绪？", type: "score" },
+    { code: "PS02", question: "孩子是否表现出较强的孤独感或对家庭的过度依赖？", type: "reverse" },
+    { code: "PS03", question: "孩子对新环境、新面孔是否抱有开放好奇的心态？", type: "score" }
+  ],
+  // LS: 生活管理 (Life Management)
+  LS: [
+    { code: "LS01", question: "孩子能否独立操作洗衣机、更换床单并保持房间整洁？", type: "score" },
+    { code: "LS02", question: "孩子是否有规律的作息，还是经常熬夜玩游戏？", type: "reverse" },
+    { code: "LS03", question: "孩子能否合理规划每月生活费，不出现“月初挥霍、月末吃土”？", type: "score" }
+  ],
+  // SC: 跨文化社交 (Social & Culture)
+  SC: [
+    { code: "SC01", question: "孩子是否愿意主动接触非中文母语的朋友圈？", type: "score" },
+    { code: "SC02", question: "面对饮食差异（如顿顿冷餐、面包），孩子的接受度如何？", type: "score" }
+  ]
+};
+
+        const moduleNames = { AA: "学术适应", LA: "语言储备", PS: "心理素质" };
+        const currentStep = ref(0);
+        const isFinished = ref(false);
+        const moduleKeys = Object.keys(questionnaire);
+        const answers = reactive({});
+
+        // 初始化
+        moduleKeys.forEach(m => questionnaire[m].forEach(q => answers[q.code] = q.type === 'ielts' ? 6.0 : 3));
+
+        const currentModuleKey = computed(() => moduleKeys[currentStep.value]);
+        const currentModuleTitle = computed(() => moduleNames[currentModuleKey.value]);
+        const currentQuestions = computed(() => questionnaire[currentModuleKey.value]);
+        const progress = computed(() => ((currentStep.value) / moduleKeys.length) * 100);
+        const isLastStep = computed(() => currentStep.value === moduleKeys.length - 1);
+
+        const next = () => {
+            if (currentStep.value < moduleKeys.length - 1) currentStep.value++;
+            else isFinished.value = true;
+        };
+        const prev = () => currentStep.value--;
+        const reset = () => { currentStep.value = 0; isFinished.value = false; };
+
+        // 核心评分逻辑
+        const report = computed(() => {
+            const scores = {};
+            moduleKeys.forEach(k => {
+                let total = 0;
+                questionnaire[k].forEach(q => {
+                    let val = answers[q.code];
+                    if (q.type === 'reverse') val = 6 - val;
+                    if (q.type === 'ielts') val = val >= 6.5 ? 5 : val >= 6.0 ? 4 : 3;
+                    total += val;
+                });
+                scores[k] = total / questionnaire[k].length;
+            });
+
+            const final = (scores.AA * 0.4 + scores.LA * 0.3 + scores.PS * 0.3).toFixed(2);
+            let level = final >= 4.2 ? "RA-A" : final >= 3.5 ? "RA-B" : "RA-C";
+
+            return {
+                totalScore: final,
+                riskLevel: level,
+                strengths: scores.AA >= 4 ? ["学术自觉性强"] : ["具备基础学习习惯"],
+                risks: scores.PS < 3 ? ["抗压能力较弱"] : ["暂无明显短板"],
+                suggestions: final < 3.5 ? ["建议推迟半年入学", "强化口语特训"] : ["可以按计划申请", "注意调整心态"]
+            };
+        });
+
+        const riskText = computed(() => report.value.riskLevel === 'RA-A' ? 'text-green-600' : 'text-blue-600');
+        const riskBg = computed(() => report.value.riskLevel === 'RA-A' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700');
+
+        return { currentStep, isFinished, questionnaire, moduleKeys, currentModuleKey, currentModuleTitle, currentQuestions, progress, isLastStep, next, prev, answers, report, reset, riskText, riskBg };
+    }
+}).mount('#app');
+</script>
+</body>
+</html>
